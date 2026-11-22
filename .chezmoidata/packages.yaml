@@ -108,7 +108,11 @@ packages:
         - io.github.pwr_solaar.solaar    # Logitech peripherals manager (Unifying/Bolt
                                           # receivers); mac equivalent is logi-options+
                                           # above, Linux-only here
-        - org.kde.discover               # KDE software center
+        # org.kde.discover intentionally NOT here: Discover is not published on
+        # Flathub (the API answers "App not found"), so brew bundle failed with
+        # "Nothing matches org.kde.discover in remote flathub" and aborted the
+        # whole chezmoi apply. Bazzite ships the Bazaar software center as a
+        # system rpm anyway.
         - org.kde.filelight              # disk usage visualizer
         - org.kde.gwenview               # image viewer
         - org.kde.haruna                 # video player
