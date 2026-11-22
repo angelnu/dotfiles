@@ -12,6 +12,8 @@
 # line mounting a managed mount point (that is how this machine's
 # hand-written NAS entries get folded into the managed block), then writes
 # the block back. Mount points are created first (user-owned while unmounted).
+# Newly generated automount units are started immediately (daemon-reload
+# generates and wires them but does not start them - a target restart does).
 #
 # run_onchange: runs only when the rendered mount list changes, so the sudo
 # prompt appears only on a real config change; an unattended run (the daily
@@ -92,14 +94,17 @@ awk -v begin="$BEGIN" -v end="$END" -v wanted="$WANTED" '
 ' "$FSTAB" > "$NEW"
 cat "$DESIRED" >> "$NEW"
 
-if cmp -s "$NEW" "$FSTAB"; then
-    echo "==> nas mounts: $FSTAB already up to date"
-    exit 0
+if ! cmp -s "$NEW" "$FSTAB"; then
+    echo "==> nas mounts: updating $FSTAB"
+    sudo_run install -m 0644 -o root -g root "$NEW" "$FSTAB" || exit 0
+    sudo_run systemctl daemon-reload || true
 fi
 
-echo "==> nas mounts: updating $FSTAB"
-sudo_run install -m 0644 -o root -g root "$NEW" "$FSTAB" || exit 0
-sudo_run systemctl daemon-reload || true
+# Start the generated automount units: daemon-reload generates them and wires
+# them into remote-fs.target (_netdev NFS entries) but does NOT start them -
+# they would otherwise only come alive at the next boot. Restarting a target
+# only realizes its dependencies; it never stops or unmounts running mounts.
+sudo_run systemctl restart local-fs.target remote-fs.target || true
 
 # 5) stop the automount/mount units of mount points no longer managed
 while IFS= read -r mp; do
