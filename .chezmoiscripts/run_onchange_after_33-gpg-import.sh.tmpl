@@ -1,0 +1,60 @@
+{{- /*
+  Imports this user's age-encrypted GPG secret keys into ~/.gnupg. The
+  keyring is a binary, gpg-managed keybox, so - unlike the SSH key, which
+  is a single file a template can just render - it cannot be written
+  directly. Instead the keys are exported once, encrypted to the owner's
+  own age recipient under .chezmoisecrets/gnupg/<username>/ (see
+  scripts/edit-gpg-secret.sh), and imported here.
+
+  Per-user by construction: the path and the whole import are keyed by
+  .chezmoi.username, so mireille's machine only ever imports mireille's
+  blob and angel's only angel's. Each blob is encrypted to that one user's
+  recipient, so a machine can only decrypt its own.
+
+  run_onchange, not run_once: re-fires whenever the decrypted keys change
+  (rotated/re-added), which is why the marker below hashes the *decrypted*
+  content rather than the .age bytes (age uses a random nonce, so the
+  ciphertext differs on every re-encrypt even when the plaintext doesn't -
+  hashing the ciphertext would re-run this on every unrelated edit).
+
+  Renders empty (chezmoi skips empty scripts) for anyone without a blob,
+  e.g. a registered user who hasn't set up GPG yet.
+*/ -}}
+{{- $user := .chezmoi.username -}}
+{{- $rel := printf ".chezmoisecrets/gnupg/%s/secret-keys.asc.age" $user -}}
+{{- if stat (joinPath .chezmoi.sourceDir $rel) -}}
+#!/bin/bash
+# gpg-import: GPG secret keys for {{ $user }}, from .chezmoisecrets/gnupg/{{ $user }}/
+# keys-sha256: {{ include $rel | decrypt | sha256sum }}
+set -euo pipefail
+
+# Curated PATH, not whatever was inherited - same reasoning as the other
+# scripts here (a stale ~/.nix-profile ahead of Homebrew/system paths has
+# bitten these before).
+export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+IDENTITY="{{ .chezmoi.homeDir }}/.config/sops/age/keys.txt"
+SRC="{{ .chezmoi.sourceDir }}/{{ $rel }}"
+
+for cmd in age gpg; do
+    command -v "$cmd" >/dev/null 2>&1 || { echo "gpg-import: $cmd not on PATH - skipping" >&2; exit 0; }
+done
+[ -f "$IDENTITY" ] || { echo "gpg-import: no age identity at $IDENTITY - skipping" >&2; exit 0; }
+[ -f "$SRC" ] || { echo "gpg-import: $SRC missing - skipping" >&2; exit 0; }
+
+# Import is idempotent - an already-present key just reports "unchanged".
+# The secret-key export carries its matching public keys with it.
+age -d -i "$IDENTITY" "$SRC" | gpg --batch --import
+
+# An imported secret key shows up as trust=unknown until ownertrust is set
+# by hand; mark every key we hold the secret for (i.e. our own) as ultimate,
+# so `gpg` treats them as the user's own keys without a manual step.
+gpg --batch --list-secret-keys --with-colons 2>/dev/null \
+  | awk -F: '/^fpr:/ {print $10 ":6:"}' \
+  | gpg --batch --import-ownertrust 2>/dev/null || true
+
+# Let a running gpg-agent pick up new/rotated keys.
+gpgconf --reload gpg-agent 2>/dev/null || true
+
+echo "gpg-import: imported {{ $user }}'s keys from $SRC"
+{{ end -}}

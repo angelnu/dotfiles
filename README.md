@@ -106,6 +106,12 @@ One repo for macOS and Linux machines (e.g. the dev server).
   go through fish) start-or-reuse one via `keychain` before falling through
   to a plain `ssh-add`. Confirmed the hard way as a real gap - signing
   silently failed on a machine where nothing had ever started an agent.
+- **GPG keys**: each person's secret keys, exported to
+  `.chezmoisecrets/gnupg/<username>/secret-keys.asc.age` (encrypted to their
+  own recipient only) and imported into `~/.gnupg` on apply by a
+  `run_onchange_after_33` script - per-user, see "GPG keys" below. The keyring
+  can't be rendered (it's a binary gpg-managed keybox), so it's import-based
+  rather than template-rendered like the SSH key.
 
 ## One-time setup
 
@@ -127,9 +133,14 @@ scripts/edit-ssh-secret.sh yourusername   # 4. paste your existing SSH private
 scripts/edit-users-secret.sh              # 5. add your name/email; re-encrypts
                                            #    to everyone currently in
                                            #    identities.yaml
+scripts/edit-gpg-secret.sh yourusername   # 6. optional: export your GPG secret
+                                           #    keys from this machine's keyring,
+                                           #    encrypted to your own recipient
+                                           #    only, in
+                                           #    .chezmoisecrets/gnupg/yourusername/
 ```
 
-Commit and push both files when done. `dot_gitconfig.tmpl` and the SSH
+Commit and push them when done. `dot_gitconfig.tmpl` and the SSH
 templates already look themselves up by username - no further edits needed
 there.
 
@@ -195,7 +206,7 @@ Answers land in `~/.config/chezmoi/chezmoi.toml`.
 ## Per-user identity
 
 This repo serves multiple people (each on their own macOS/Linux machines),
-not just one. Three things are keyed by `.chezmoi.username`:
+not just one. Four things are keyed by `.chezmoi.username`:
 
 ### Age encryption recipient
 
@@ -266,6 +277,32 @@ A couple of SSH keys (`id_rsa`, `ansible_rsa` - infra-automation access) stay
 Angel-only regardless of who else is registered: gated out entirely for any
 other username via a conditional block in `.chezmoiignore`, rather than
 becoming multi-recipient like the personal key above.
+
+### GPG keys
+
+`.chezmoisecrets/gnupg/<username>/secret-keys.asc.age` holds an armored
+export of that person's secret keys, encrypted **only** to their own
+recipient - the same single-recipient, per-user model as the SSH key above.
+The keyring, though, is a binary gpg-managed keybox: unlike the SSH key (a
+plain file a template can render), it can't be written directly, so
+`.chezmoiscripts/run_onchange_after_33-gpg-import.sh.tmpl` decrypts the blob
+and `gpg --import`s it whenever it changed, then marks the imported keys
+ultimate-trusted (an imported secret key otherwise reads as trust unknown).
+The script is keyed by `.chezmoi.username`, so a machine only ever imports
+its own user's keys, and it renders empty (chezmoi skips empty scripts) for
+a user who hasn't set any up. `gpg` itself comes from the `default` role in
+`packages.yaml`.
+
+To (re)export your own keys, run `scripts/edit-gpg-secret.sh <username>`: it
+exports the secret keys from your local keyring and encrypts them to that
+username's recipient. As with the SSH helper, replacing an *existing* blob
+first requires being able to decrypt it, so in practice each person is kept
+to their own key. Nothing to paste - the keys simply appear in `~/.gnupg` on
+your machines after `chezmoi update`.
+
+`~/.gnupg/gpg.conf` (and the rest of `~/.gnupg/`) is deliberately **not**
+managed: gpg owns that directory and its default options file is mostly
+comments. Manage it explicitly if you ever want a shared config.
 
 ### Package overlay
 
