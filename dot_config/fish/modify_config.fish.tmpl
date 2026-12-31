@@ -41,7 +41,7 @@ set -gx PATH "$HOME/.local/bin" $PATH
 # STM32CubeProgrammer (GUI + STM32_Programmer_CLI): its installer drops the
 # tool under $HOME, so it is never on PATH by default. Linux path only -
 # macOS installs it under /Applications instead.
-set -gx PATH "$HOME/STMicroelectronics/STM32CubeProgrammer/bin" $PATH
+set -gx PATH "$HOME/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin" $PATH
 {{- end }}
 
 {{- if $myEnv }}
