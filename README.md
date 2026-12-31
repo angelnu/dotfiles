@@ -489,6 +489,28 @@ install` on atomic hosts - things brew/flatpak can't provide, e.g.
   timer) leaves the host in a "changes pending" state until you reboot it
   yourself.
 
+#### GitHub-release apps (`release_apps`)
+
+`packages.release_apps` (same role/os-scoped shape, merged the same way)
+declares apps installed straight from their GitHub releases by
+`.chezmoiscripts/run_onchange_after_32-release-apps.sh.tmpl` - for tools brew
+can't provide - split by OS bucket:
+
+- **macOS** (`mode: libexec|bin`): tarballs whose GoReleaser formula brew
+  >= 7 refuses to load at all (`tart`, `softnet`; `brew install`/`upgrade`
+  fail on them). Installed under `/opt/homebrew`.
+- **Linux** (`mode: appimage`): AppImages for tools with no brew formula at
+  all - currently `opencode-desktop`, the OpenCode Desktop GUI (macOS gets
+  the same app as the `opencode-desktop` cask under `develop`). The AppImage
+  lands in `~/.local/bin` (already on `PATH`) as `opencode-desktop`, verified
+  against the declared `sha256`, with best-effort desktop integration taken
+  from the bundle itself (its own `.desktop` + icon, only `Exec` rewritten to
+  the absolute path) so it shows up in the app menu. Bump `version`, `url`
+  and `sha256` together, from the release's `SHA256SUMS`.
+
+Install/upgrade-only, like `npm_globals`/`vscode_extensions` - it never
+uninstalls anything not declared here.
+
 ### What is *not* covered
 
 `run_once_` scripts are recorded in chezmoi's state DB. Deleting such a script

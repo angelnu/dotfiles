@@ -253,16 +253,20 @@ packages:
         - "@tolgee/cli"  # Tolgee CLI, pairs with TOLGEE_API_URL/TOLGEE_API_KEY env
                          # (quotes required: YAML reserves a leading @)
 
-    release_apps:       # installed from GitHub release tarballs via
-                        # run_onchange_after_32-release-apps.sh.tmpl - for
-                        # tools whose brew formula brew can't currently
-                        # load: tart's GoReleaser-generated formula
-                        # (cirruslabs/cli/tart) uses depends_on :macos =>
-                        # :ventura outside an on_macos block, which brew
-                        # >= 7 rejects at formula load, so brew can't
-                        # install or upgrade it. Move back to brews
-                        # if/when the tap regenerates with the new syntax.
-      any-os:
+    release_apps:       # GitHub-release installs via
+                        # run_onchange_after_32-release-apps.sh.tmpl, for
+                        # tools brew can't provide. Split by OS bucket:
+                        #   darwin - tarballs whose GoReleaser formula brew
+                        #     >= 7 rejects at load (tart's depends_on :macos
+                        #     => :ventura sits outside an on_macos block, so
+                        #     brew can neither install nor upgrade it). Move
+                        #     back to brews if/when the tap regenerates with
+                        #     the new syntax.
+                        #   linux - AppImages: tools with no brew formula at
+                        #     all. opencode-desktop (the GUI - the mac side
+                        #     gets it as the opencode-desktop cask above)
+                        #     ships only .deb/.rpm/AppImage.
+      darwin:
         - name: tart
           version: 2.32.1
           url: https://github.com/cirruslabs/tart/releases/download/2.32.1/tart.tar.gz
@@ -277,6 +281,16 @@ packages:
           bin: softnet
           mode: bin            # formula's bin.install: binary goes straight
                                # into /opt/homebrew/bin
+      linux:
+        - name: opencode-desktop
+          # OpenCode Desktop GUI, on PATH as `opencode-desktop`. x86_64
+          # AppImage; an arm64 host uses the arm64 AppImage asset instead.
+          # Bump version + url + sha256 together, from the release's
+          # SHA256SUMS (opencode.ai/download or the GitHub release).
+          version: 2.6.6
+          url: https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-desktop-linux-x86_64.AppImage
+          sha256: 8728e03bef567b5059a75d419e6b6bb255c49b5ed818fbfe8ea836616e046586
+          mode: appimage
   work:   # merged in only when the "work" tag is selected
     mas:
       any-os:

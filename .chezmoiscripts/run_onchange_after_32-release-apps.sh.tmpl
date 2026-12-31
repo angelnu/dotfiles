@@ -1,25 +1,25 @@
 {{- $pkgs := ((includeTemplate "resolved-packages" .) | fromJson).release_apps -}}
 {{- if $pkgs -}}
 #!/bin/bash
-# Installs the declared release-tarball apps from their GitHub releases.
-# Declared in packages.yaml/packages-<username>.yaml like any other package
-# type (see .chezmoitemplates/resolved-packages, the same entry point
-# run_onchange_after_20-brew-bundle.sh.tmpl uses). Exists because their brew
-# formulae can't be loaded by Homebrew 7.x at all (GoReleaser generates
-# `depends_on :macos => :os` outside an on_macos block, which brew >= 7
-# rejects at formula load - confirmed the hard way: `brew info` and
-# `brew install` both fail on cirruslabs/cli/tart), so brew bundle/brew
-# install can neither install nor upgrade them. Re-runs whenever the
-# resolved list changes (hash below) - same trigger mechanism as
-# run_onchange_after_31-npm-globals.sh.tmpl.
+# Installs the declared release apps from their GitHub releases. Declared in
+# packages.yaml/packages-<username>.yaml like any other package type (see
+# .chezmoitemplates/resolved-packages, the same entry point
+# run_onchange_after_20-brew-bundle.sh.tmpl uses). Exists because brew can't
+# provide these:
+#   - darwin (mode libexec|bin): tarballs whose GoReleaser formula brew >= 7
+#     rejects at formula load (cirruslabs/cli/tart: depends_on :macos => sits
+#     outside an on_macos block), so brew can neither install nor upgrade
+#     them. Installed under /opt/homebrew.
+#   - linux (mode appimage): tools with no brew formula at all
+#     (opencode-desktop ships only .deb/.rpm/AppImage). The AppImage goes to
+#     ~/.local/bin (on PATH) with best-effort desktop integration taken from
+#     the bundle itself.
+# Re-runs whenever the resolved list changes (hash below) - same trigger
+# mechanism as run_onchange_after_31-npm-globals.sh.tmpl.
 #
-# Deliberately install/upgrade-only: never uninstalls anything not declared
-# here - same policy as npm_globals/vscode_extensions, a hand-installed
-# version shouldn't vanish on the next `chezmoi update`.
-#
-# Only darwin hosts do anything: every current entry is an Apple-Hardware
-# app (tart, softnet); Linux tarball entries would need their own handling
-# here.
+# Install/upgrade-only: never uninstalls anything not declared here - same
+# policy as npm_globals/vscode_extensions; a hand-installed version shouldn't
+# vanish on the next `chezmoi update`.
 #
 # release_apps hash: {{ $pkgs | toJson | sha256sum }}
 set -euo pipefail
@@ -62,6 +62,84 @@ else
         # into $BIN_DIR.
         install -m 0755 "$TMP/$BIN" "$BIN_DIR/$NAME"
     fi
+    echo "$VERSION" > "$MARKER"
+fi
+
+{{ end -}}
+{{ end -}}
+
+{{ if eq .chezmoi.os "linux" -}}
+# ~/.local/bin is prepended to PATH by the shell configs (modify_config.fish.tmpl,
+# modify_dot_bashrc.tmpl, modify_dot_profile.tmpl).
+BIN_DIR="$HOME/.local/bin"
+APPS_DIR="$HOME/.local/share/applications"
+HICOLOR="$HOME/.local/share/icons/hicolor"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/release-apps"
+mkdir -p "$BIN_DIR" "$STATE_DIR" "$CACHE"
+# Scratch under $HOME, not /tmp: the AppImage is ~200 MB and /tmp may be a
+# small tmpfs here - a full extraction there could fill it.
+TMP="$(mktemp -d "$CACHE/release-apps.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+
+{{ range $pkgs -}}
+# --- {{ .name }} {{ .version }}
+NAME="{{ .name }}"
+VERSION="{{ .version }}"
+URL="{{ .url }}"
+SHA256="{{ default "" (index . "sha256") }}"
+MODE="{{ .mode }}"
+DEST="$BIN_DIR/$NAME"
+MARKER="$STATE_DIR/$NAME.version"
+
+if [ "$MODE" != "appimage" ]; then
+    echo "==> release-apps: skipping $NAME (mode '$MODE' not handled on Linux)" >&2
+elif [ -f "$MARKER" ] && [ "$(cat "$MARKER")" = "$VERSION" ] && [ -x "$DEST" ]; then
+    echo "==> $NAME $VERSION already installed, skipping"
+else
+    echo "==> Installing $NAME $VERSION"
+    curl -fsSL "$URL" -o "$TMP/$NAME.AppImage"
+    if [ -n "$SHA256" ]; then
+        printf '%s  %s\n' "$SHA256" "$TMP/$NAME.AppImage" | sha256sum -c - >/dev/null
+        echo "    checksum ok"
+    fi
+    install -m 0755 "$TMP/$NAME.AppImage" "$DEST"
+
+    # Desktop integration, best-effort: reuse the bundle's own .desktop and
+    # icon (authoritative Name/Categories/Icon - nothing guessed here),
+    # rewriting only Exec= to the absolute installed path. A failure warns;
+    # it does not fail the install.
+    if ( cd "$TMP" && "$DEST" --appimage-extract >/dev/null 2>&1 ) && [ -d "$TMP/squashfs-root" ]; then
+        root="$TMP/squashfs-root"
+        dsk="$(find "$root" -name '*.desktop' -print -quit)"
+        if [ -n "$dsk" ]; then
+            mkdir -p "$APPS_DIR"
+            sed -e "s|^Exec=.*|Exec=$DEST %U|" "$dsk" > "$APPS_DIR/$(basename "$dsk")"
+            echo "    desktop entry: $APPS_DIR/$(basename "$dsk")"
+        fi
+        # Save the icon under the exact name the bundle's .desktop
+        # references (its Icon= value), so the entry resolves; fall back to
+        # the app name when it declares none.
+        icon_name="$NAME"
+        if [ -n "$dsk" ]; then
+            icon_name="$(sed -n 's/^Icon=//p' "$dsk" | head -1)"
+            [ -n "$icon_name" ] || icon_name="$NAME"
+        fi
+        ico="$(find "$root" -type f \( -iname '*.png' -o -iname '*.svg' \) -path '*hicolor*' | sort | tail -1)"
+        if [ -z "$ico" ] && [ -e "$root/.DirIcon" ]; then
+            ico="$root/.DirIcon"
+        fi
+        if [ -n "$ico" ]; then
+            ext="${ico##*.}"
+            case "$ext" in png|svg) ;; *) ext=png ;; esac
+            mkdir -p "$HICOLOR/256x256/apps"
+            cp -f "$ico" "$HICOLOR/256x256/apps/$icon_name.$ext"
+            echo "    icon: $HICOLOR/256x256/apps/$icon_name.$ext"
+        fi
+    else
+        echo "    WARNING: could not extract the AppImage for desktop integration" >&2
+    fi
+
     echo "$VERSION" > "$MARKER"
 fi
 
