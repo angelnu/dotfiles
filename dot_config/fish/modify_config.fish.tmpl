@@ -37,6 +37,12 @@ end
 # wrapper, .local/bin/opencode); it is not in macOS's default PATH.
 set -gx PATH "$HOME/.local/bin" $PATH
 {{- end }}
+{{- if eq .chezmoi.os "linux" }}
+# STM32CubeProgrammer (GUI + STM32_Programmer_CLI): its installer drops the
+# tool under $HOME, so it is never on PATH by default. Linux path only -
+# macOS installs it under /Applications instead.
+set -gx PATH "$HOME/STMicroelectronics/STM32CubeProgrammer/bin" $PATH
+{{- end }}
 
 {{- if $myEnv }}
 # Environment variables, per-user: plain ones from .chezmoidata/env.yaml +
